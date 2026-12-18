@@ -27,7 +27,7 @@ export function AuditView() {
       <Card>
         <CardHead
           title={`${state.audit.length} entries`}
-          right={<button onClick={reset} className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50">Clear my log and decisions</button>}
+          right={<button onClick={() => { if (window.confirm("Clear your approvals, edits and audit log in this browser?")) reset(); }} className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50">Clear my log and decisions</button>}
         />
         {loaded && state.audit.length === 0 ? (
           <p className="px-4 py-6 text-sm text-slate-500">

@@ -169,7 +169,10 @@ export function investigate(c: ExceptionCase, opts: InvestigateOptions = {}): Ag
     );
   }
   const ch = viewOf(c, orderRes.data);
-  evidence.push({ fact: `Order total ${money(ch.total)}, ${ch.items.map((i) => `${i.qty} x ${i.title} @ ${money(i.price)}`).join(", ")}`, system: ch.system, field: ch.totalField });
+  const subtotal = ch.items.reduce((s, i) => s + i.qty * i.price, 0);
+  const shipping = Math.round((ch.total - subtotal) * 100) / 100;
+  const totalNote = shipping > 0 ? ` (items ${money(subtotal)} + shipping ${money(shipping)})` : "";
+  evidence.push({ fact: `Order total ${money(ch.total)}${totalNote}: ${ch.items.map((i) => `${i.qty} x ${i.title} @ ${money(i.price)}`).join(", ")}`, system: ch.system, field: ch.totalField });
   evidence.push({ fact: `Fulfillment status: ${ch.statusValue}`, system: ch.system, field: ch.statusField });
   if (ch.refunded > 0) evidence.push({ fact: `Already refunded ${money(ch.refunded)}`, system: ch.system, field: ch.refundField });
 
@@ -276,7 +279,7 @@ export function investigate(c: ExceptionCase, opts: InvestigateOptions = {}): Ag
         // Baseline (no abstain) reaches here even when Odoo says shipped.
         const p = pick("C-2.1");
         add("cancel_order", `Cancel ${ch.ref} on ${ch.system} and in Odoo`);
-        add("refund_full", `Refund ${money(refundable)} to original payment`, { amountUsd: refundable });
+        add("refund_full", `Refund ${money(refundable)} to original payment${shipping > 0 ? " (items + shipping)" : ""}`, { amountUsd: refundable });
         add("send_customer_message", "Confirm the cancellation to the customer", {
           body: `Hi ${first}, your order ${ch.ref} is cancelled and ${money(refundable)} is on its way back to your original payment method (3-5 business days). - Northwind Goods`,
         });

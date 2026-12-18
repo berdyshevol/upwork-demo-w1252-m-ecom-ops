@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 async function open(page: Page, id: string) {
   await page.goto(`/cases/${id}`);
@@ -65,20 +66,64 @@ test("reject leaves nothing executed and is logged", async ({ page }) => {
   await expect(page.getByTestId("audit-entry").first()).toContainText(/REJECTED/i);
 });
 
-test("edit re-checks the guard: over-balance refund refused, valid edit accepted", async ({ page }) => {
+test("edit re-checks the guard; the title and audit log show the new amount", async ({ page }) => {
   await open(page, "EX-1042");
-  const refund = row(page, "Refund $24.00");
+  const refund = row(page, "refund_partial");
+  await expect(refund).toContainText("Refund $24.00 for 1 x Stoneware mug");
   await refund.getByRole("button", { name: "Edit" }).click();
   await refund.getByLabel("Edit amount").fill("90");
   await refund.getByRole("button", { name: "Save edit" }).click();
-  await expect(refund.getByRole("alert")).toContainText("exceeds");
+  await expect(refund.locator("p[role=alert]")).toContainText("exceeds");
   await refund.getByLabel("Edit amount").fill("20");
   await refund.getByRole("button", { name: "Save edit" }).click();
-  await expect(refund).toContainText("$20.00");
+  await expect(refund).toContainText("Refund $20.00 for 1 x Stoneware mug");
+  await expect(refund).not.toContainText("$24.00");
   await refund.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByTestId("audit-entry").first()).toContainText("Refund $20.00");
   await expect(page.getByTestId("audit-entry").first()).toContainText("amount $20.00");
-  await expect(page.getByTestId("audit-entry").nth(1)).toContainText(/EDITED/i);
-  await expect(page.getByTestId("audit-entry").nth(2)).toContainText(/REFUSED/i);
+  await expect(page.getByTestId("audit-entry").nth(1)).toContainText(/edited/i);
+  await expect(page.getByTestId("audit-entry").nth(1)).toContainText("from $24.00 to $20.00");
+  await expect(page.getByTestId("audit-entry").nth(2)).toContainText(/refused/i);
+});
+
+test("refunds already approved count against the balance: a second refund cannot exceed the order total", async ({ page }) => {
+  await open(page, "EX-1041");
+  await row(page, "refund_full").getByRole("button", { name: "Approve" }).click();
+  await expect(row(page, "refund_full").getByTestId("action-status")).toContainText("Approved by");
+  await page.getByLabel("Action type").selectOption("refund_full");
+  await page.getByLabel("Amount", { exact: true }).fill("10");
+  await page.getByRole("button", { name: "Propose" }).click();
+  await expect(page.locator("p[role=alert]")).toContainText("plus $84.50 already approved");
+  await expect(page.getByTestId("action-row")).toHaveCount(3);
+});
+
+test("two refunds within the balance are fine, a third that would exceed it is refused on approve and on edit", async ({ page }) => {
+  await open(page, "EX-1042");
+  // a second $24 refund draft (e.g. the other mug set): 24 + 24 = 48 <= 66 balance, <= $75 cap
+  await page.getByLabel("Action type").selectOption("refund_partial");
+  await page.getByLabel("Amount", { exact: true }).fill("24");
+  await page.getByRole("button", { name: "Propose" }).click();
+  await expect(page.getByTestId("action-row")).toHaveCount(3);
+  await row(page, "Refund $24.00 for").getByRole("button", { name: "Approve" }).click();
+  const manual = row(page, "added by reviewer");
+  await manual.getByRole("button", { name: "Edit" }).click();
+  await manual.getByLabel("Edit amount").fill("50");
+  await manual.getByRole("button", { name: "Save edit" }).click();
+  await expect(manual.locator("p[role=alert]")).toContainText("plus $24.00 already approved");
+  await manual.getByLabel("Edit amount").fill("24");
+  await manual.getByRole("button", { name: "Save edit" }).click();
+  await manual.getByRole("button", { name: "Approve" }).click();
+  await expect(manual.getByTestId("action-status")).toContainText("Approved by");
+  await page.getByLabel("Action type").selectOption("refund_partial");
+  await page.getByLabel("Amount", { exact: true }).fill("24");
+  await page.getByRole("button", { name: "Propose" }).click();
+  await expect(page.locator("p[role=alert]").last()).toContainText("plus $48.00 already approved");
+});
+
+test("order total shows items plus shipping", async ({ page }) => {
+  await open(page, "EX-1041");
+  await expect(page.getByRole("list", { name: "Evidence" })).toContainText("Order total $84.50 (items $76.00 + shipping $8.50)");
+  await expect(row(page, "refund_full")).toContainText("(items + shipping)");
 });
 
 test("an action off the allow-list is refused and logged", async ({ page }) => {

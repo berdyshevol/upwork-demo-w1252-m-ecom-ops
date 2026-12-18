@@ -8,6 +8,7 @@ import { ACTION_LABEL, ALLOWED_ACTIONS, NOT_ALLOWED_EXAMPLES } from "@/lib/guard
 import { actionsFor, approve, caseStatus, edit, proposeManual, reject, takeOver, type Outcome, type ReviewState } from "@/lib/review";
 import { TOOL_SPECS } from "@/lib/tools";
 import type { AgentResult, ExceptionCase, ProposedAction, ToolCall } from "@/lib/types";
+import { LiveReview } from "./LiveReview";
 import { useReview } from "./ReviewProvider";
 import { Card, CardHead, ChannelBadge, ClassBadge, Confidence, PriorityBadge, SampleTag, SimTag, StatusBadge, cx } from "./ui";
 
@@ -90,6 +91,7 @@ export function CaseView({ c, r, inQueue }: { c: ExceptionCase; r: AgentResult; 
 
         <div className="min-w-0 space-y-4">
           {finished ? <Assessment r={r} /> : <Card className="px-4 py-6 text-sm text-slate-500">Waiting for the investigation to finish…</Card>}
+          {finished && <LiveReview c={c} r={r} />}
           {finished && (r.decision === "abstain" ? <AbstainPanel r={r} /> : <ApprovalPanel r={r} />)}
           {finished && <CaseAudit caseId={c.id} state={state} />}
         </div>
@@ -102,7 +104,7 @@ function TraceStep({ t }: { t: ToolCall }) {
   const spec = TOOL_SPECS.find((s) => s.name === t.tool);
   const args = Object.entries(t.args).map(([k, v]) => `${k}: "${v}"`).join(", ");
   return (
-    <li className="px-4 py-2.5" data-testid="trace-step">
+    <li className="scroll-mt-4 px-4 py-2.5 target:bg-indigo-50" data-testid="trace-step" id={`trace-T${t.step}`}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-slate-100 text-[10px] font-semibold text-slate-600">{t.step}</span>
         <code className="break-all text-xs font-semibold text-indigo-700">
@@ -137,10 +139,16 @@ function Assessment({ r }: { r: AgentResult }) {
   return (
     <Card>
       <CardHead
-        title="Agent assessment"
+        title={
+          <span className="flex items-center gap-2">
+            Instant rules result
+            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">Deterministic</span>
+          </span>
+        }
+        sub="Coded checks over the tool outputs: same input, same answer. Drafts the actions below."
         right={
           <div className="flex items-center gap-2">
-            <span className="text-[11px] text-slate-500">Confidence</span>
+            {!abstained && <span className="text-[11px] text-slate-500">Confidence</span>}
             <Confidence value={r.confidence} abstained={abstained} />
           </div>
         }
@@ -356,7 +364,7 @@ function AbstainPanel({ r }: { r: AgentResult }) {
   const t = state.takeovers[r.caseId];
   return (
     <Card className="border-rose-200">
-      <CardHead title="The agent abstained" sub={`No actions drafted. Recommendations need confidence of at least ${Math.round(ABSTAIN_THRESHOLD * 100)}% and evidence that agrees.`} right={<ReviewerField />} />
+      <CardHead title="The agent abstained" sub={`No actions drafted. The agent only recommends when the evidence agrees, a policy clause applies, and its confidence is at least ${Math.round(ABSTAIN_THRESHOLD * 100)}%.`} right={<ReviewerField />} />
       <div className="space-y-2 px-4 py-3">
         <p className="text-sm text-slate-800" data-testid="abstain-reason">
           <strong>Why:</strong> {r.abstainReason}.

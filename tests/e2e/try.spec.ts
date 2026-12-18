@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("paste a case: instant rules result, shared AI off locally falls back cleanly", async ({ page }) => {
   await page.goto("/try");

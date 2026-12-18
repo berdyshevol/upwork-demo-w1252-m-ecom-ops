@@ -39,14 +39,31 @@ export const AUDIT_LIMIT = 200;
 
 const log = (s: ReviewState, e: AuditEntry): AuditEntry[] => [e, ...s.audit].slice(0, AUDIT_LIMIT);
 
-export function guardContext(r: AgentResult): GuardContext {
-  return { policy: r.policy, refundable: r.refundable, shipped: r.shipped };
+const isRefund = (t: string) => t === "refund_partial" || t === "refund_full";
+
+/** Sum of refunds a reviewer has approved on this case, optionally excluding one action. */
+export function approvedRefunds(s: ReviewState, r: AgentResult, excludeKey?: string): number {
+  return [...r.actions, ...(s.manual[r.caseId] ?? [])]
+    .filter((a) => isRefund(a.type) && a.key !== excludeKey && s.decisions[a.key]?.status === "approved")
+    .reduce((sum, a) => sum + (s.decisions[a.key]?.amountUsd ?? 0), 0);
+}
+
+/** Guard context for one case. Counts refunds already approved, so two approvals cannot add up past the balance or cap. */
+export function guardContext(r: AgentResult, s?: ReviewState, excludeKey?: string): GuardContext {
+  return { policy: r.policy, refundable: r.refundable, shipped: r.shipped, approvedRefunds: s ? approvedRefunds(s, r, excludeKey) : 0 };
 }
 
 /** The action as the reviewer currently sees it (agent draft + reviewer edits). */
 export function effectiveAction(s: ReviewState, a: ProposedAction): ProposedAction {
   const e = s.edits[a.key];
-  return e ? { ...a, ...(e.amountUsd !== undefined ? { amountUsd: e.amountUsd } : {}), ...(e.body !== undefined ? { body: e.body } : {}) } : a;
+  if (!e) return a;
+  const out = { ...a, ...(e.body !== undefined ? { body: e.body } : {}) };
+  if (e.amountUsd !== undefined) {
+    out.amountUsd = e.amountUsd;
+    // keep the title in step with the edited amount
+    out.label = a.label.replace(/\$\d[\d,]*(\.\d+)?/, () => `$${e.amountUsd!.toFixed(2)}`);
+  }
+  return out;
 }
 
 export function actionsFor(s: ReviewState, r: AgentResult): ProposedAction[] {
@@ -60,7 +77,7 @@ export function approve(s: ReviewState, r: AgentResult, a: ProposedAction, now: 
   if (!by) return { state: s, result: { ok: false, reason: "Enter the reviewer's name before approving." } };
   if (s.decisions[a.key]) return { state: s, result: { ok: false, reason: "This action was already decided." } };
   const act = effectiveAction(s, a);
-  const check = validateAction(act, guardContext(r));
+  const check = validateAction(act, guardContext(r, s, a.key));
   if (!check.ok) {
     return { state: { ...s, audit: log(s, { at: now, by, caseId: r.caseId, action: act.label, outcome: "refused", detail: check.reason }) }, result: check };
   }
@@ -92,22 +109,34 @@ export function reject(s: ReviewState, r: AgentResult, a: ProposedAction, now: s
 export function edit(s: ReviewState, r: AgentResult, a: ProposedAction, change: { amountUsd?: number; body?: string }, now: string): Outcome {
   const by = s.reviewer.trim() || "unknown reviewer";
   if (s.decisions[a.key]) return { state: s, result: { ok: false, reason: "This action was already decided." } };
-  const next = { ...effectiveAction(s, a), ...change };
-  const check = validateAction(next, guardContext(r));
+  const before = effectiveAction(s, a);
+  const next = { ...before, ...change };
+  const check = validateAction(next, guardContext(r, s, a.key));
   if (!check.ok) {
-    return { state: { ...s, audit: log(s, { at: now, by, caseId: r.caseId, action: a.label, outcome: "refused", detail: `Edit refused: ${check.reason}` }) }, result: check };
+    return { state: { ...s, audit: log(s, { at: now, by, caseId: r.caseId, action: before.label, outcome: "refused", detail: `Edit refused: ${check.reason}` }) }, result: check };
   }
-  const detail = change.amountUsd !== undefined ? `Amount changed to $${change.amountUsd.toFixed(2)}` : "Message text edited";
+  const edits = { ...s.edits, [a.key]: { ...s.edits[a.key], ...change } };
+  const after = effectiveAction({ ...s, edits }, a);
+  const detail = change.amountUsd !== undefined
+    ? `Amount changed from $${(before.amountUsd ?? 0).toFixed(2)} to $${change.amountUsd.toFixed(2)}`
+    : "Message text edited";
   return {
-    state: { ...s, edits: { ...s.edits, [a.key]: { ...s.edits[a.key], ...change } }, audit: log(s, { at: now, by, caseId: r.caseId, action: a.label, outcome: "edited", detail }) },
+    state: { ...s, edits, audit: log(s, { at: now, by, caseId: r.caseId, action: after.label, outcome: "edited", detail }) },
     result: { ok: true },
   };
 }
 
 /** A reviewer proposes an action by hand. It goes through the same guard; anything off the allow-list is refused and logged. */
-export function proposeManual(s: ReviewState, r: AgentResult, type: string, amountUsd: number | undefined, now: string): Outcome {
+export function proposeManual(
+  s: ReviewState,
+  r: AgentResult,
+  type: string,
+  amountUsd: number | undefined,
+  now: string,
+  from?: { label: string; body?: string; source: "model" },
+): Outcome {
   const by = s.reviewer.trim() || "unknown reviewer";
-  const check = validateAction({ type, amountUsd }, guardContext(r));
+  const check = validateAction({ type, amountUsd }, guardContext(r, s));
   if (!check.ok) {
     return { state: { ...s, audit: log(s, { at: now, by, caseId: r.caseId, action: type, outcome: "refused", detail: check.reason }) }, result: check };
   }
@@ -115,13 +144,16 @@ export function proposeManual(s: ReviewState, r: AgentResult, type: string, amou
   const action: ProposedAction = {
     key: `${r.caseId}:manual:${list.length + 1}`,
     type: type as ProposedAction["type"],
-    label: `${type.replace(/_/g, " ")}${amountUsd !== undefined ? ` $${amountUsd.toFixed(2)}` : ""} (added by reviewer)`,
+    label: from
+      ? `${from.label}${amountUsd !== undefined && !/\$\d/.test(from.label) ? ` $${amountUsd.toFixed(2)}` : ""} (from live model)`
+      : `${type.replace(/_/g, " ")}${amountUsd !== undefined ? ` $${amountUsd.toFixed(2)}` : ""} (added by reviewer)`,
     amountUsd,
+    body: from?.body,
     target: r.actions[0]?.target ?? r.caseId,
-    wouldCall: "same connector as the agent's drafts",
+    wouldCall: r.actions.find((x) => x.type === type)?.wouldCall ?? "same connector as the agent's drafts",
   };
   return {
-    state: { ...s, manual: { ...s.manual, [r.caseId]: [...list, action] }, audit: log(s, { at: now, by, caseId: r.caseId, action: action.label, outcome: "proposed", detail: "Added as a draft; still needs approval" }) },
+    state: { ...s, manual: { ...s.manual, [r.caseId]: [...list, action] }, audit: log(s, { at: now, by, caseId: r.caseId, action: action.label, outcome: "proposed", detail: from ? "Live model draft added to the approval queue; still needs approval" : "Added as a draft; still needs approval" }) },
     result: { ok: true },
   };
 }

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
@@ -44,4 +44,28 @@ test("opening a case from the queue shows its investigation", async ({ page }) =
   await page.getByTestId("row-EX-1043").getByRole("link").first().click();
   await expect(page).toHaveURL(/\/cases\/EX-1043$/);
   await expect(page.getByTestId("recommendation")).toContainText("Reship");
+});
+
+test("open tile drops when a case is resolved; abstained rows show no confidence percentage", async ({ page }) => {
+  await expect(page.getByTestId("tile-Open exceptions")).toHaveText("9");
+  await expect(page.getByTestId("row-EX-1046")).toContainText("No recommendation");
+  await page.goto("/cases/EX-1049");
+  await page.getByTestId("action-row").first().getByRole("button", { name: "Approve" }).click();
+  await page.goto("/cases/EX-1046");
+  await page.getByRole("button", { name: "Take over this case" }).click();
+  await page.goto("/");
+  await expect(page.getByTestId("tile-Open exceptions")).toHaveText("7");
+});
+
+test("reset asks for confirmation", async ({ page }) => {
+  await page.goto("/cases/EX-1049");
+  await page.getByTestId("action-row").first().getByRole("button", { name: "Approve" }).click();
+  await page.goto("/");
+  await expect(page.getByTestId("tile-Approved by you")).toHaveText("1");
+  page.once("dialog", (d) => d.dismiss());
+  await page.getByRole("button", { name: "Reset my decisions" }).click();
+  await expect(page.getByTestId("tile-Approved by you")).toHaveText("1");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Reset my decisions" }).click();
+  await expect(page.getByTestId("tile-Approved by you")).toHaveText("0");
 });

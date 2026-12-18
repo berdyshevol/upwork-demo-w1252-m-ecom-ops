@@ -57,11 +57,15 @@ export function StatusBadge({ s }: { s: CaseStatus }) {
 }
 
 export function Confidence({ value, abstained }: { value: number; abstained?: boolean }) {
+  // An abstain has no recommendation to be confident about: show that, not a percentage.
+  if (abstained) {
+    return <span className="whitespace-nowrap text-xs font-semibold text-rose-700" aria-label="No recommendation (abstained)">No recommendation</span>;
+  }
   const pct = Math.round(value * 100);
   return (
     <div className="flex items-center gap-2" aria-label={`Confidence ${pct}%`}>
       <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200">
-        <div className={cx("h-full rounded-full", abstained ? "bg-rose-400" : pct >= 85 ? "bg-emerald-500" : "bg-amber-500")} style={{ width: `${pct}%` }} />
+        <div className={cx("h-full rounded-full", pct >= 85 ? "bg-emerald-500" : "bg-amber-500")} style={{ width: `${pct}%` }} />
       </div>
       <span className="text-xs font-semibold tabular-nums text-slate-700">{pct}%</span>
     </div>

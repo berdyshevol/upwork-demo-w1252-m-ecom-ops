@@ -17,8 +17,9 @@ export function QueueView() {
   const approved = Object.values(state.decisions).filter((d) => d.status === "approved").length;
   const escalated = rows.filter(({ r }) => r.decision === "abstain").length;
 
+  const open = statuses.filter((s) => s === "Needs approval" || s === "Escalated").length;
   const tiles = [
-    { label: "Open exceptions", value: rows.length, note: "Shopify, Amazon, Odoo alerts" },
+    { label: "Open exceptions", value: open, note: `of ${rows.length}; resolved when every draft is decided or a person takes over` },
     { label: "Drafted actions awaiting approval", value: pendingActions, note: "nothing runs until approved" },
     { label: "Agent abstained, escalated", value: escalated, note: "conflicting data or no policy" },
     { label: "Approved by you", value: approved, note: "executed (simulated)" },
@@ -43,7 +44,7 @@ export function QueueView() {
           right={
             <div className="flex items-center gap-2">
               <SampleTag />
-              <button onClick={reset} className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50">
+              <button onClick={() => { if (window.confirm("Clear your approvals, edits and audit log in this browser?")) reset(); }} className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50">
                 Reset my decisions
               </button>
             </div>

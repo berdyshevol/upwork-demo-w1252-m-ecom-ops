@@ -37,6 +37,8 @@ export interface GuardContext {
   policy?: PolicyClause;
   refundable: number;
   shipped: boolean;
+  /** Refunds on this case a reviewer has already approved (excluding the action being checked). */
+  approvedRefunds?: number;
 }
 
 export type GuardResult = { ok: true } | { ok: false; reason: string };
@@ -59,11 +61,13 @@ export function validateAction(action: { type: string; amountUsd?: number }, ctx
   if (type === "refund_partial" || type === "refund_full") {
     const amt = action.amountUsd;
     if (typeof amt !== "number" || !Number.isFinite(amt) || amt <= 0) return { ok: false, reason: "A refund needs a positive amount." };
-    if (amt > ctx.refundable + 1e-9) {
-      return { ok: false, reason: `Refund $${amt.toFixed(2)} exceeds the refundable balance $${ctx.refundable.toFixed(2)}.` };
+    const prior = ctx.approvedRefunds ?? 0;
+    const already = prior > 0 ? ` plus $${prior.toFixed(2)} already approved on this case` : "";
+    if (amt + prior > ctx.refundable + 1e-9) {
+      return { ok: false, reason: `Refund $${amt.toFixed(2)}${already} exceeds the refundable balance $${ctx.refundable.toFixed(2)}.` };
     }
-    if (ctx.policy?.capUsd !== undefined && amt > ctx.policy.capUsd + 1e-9) {
-      return { ok: false, reason: `Refund $${amt.toFixed(2)} exceeds the $${ctx.policy.capUsd} cap of policy ${ctx.policy.id}.` };
+    if (ctx.policy?.capUsd !== undefined && amt + prior > ctx.policy.capUsd + 1e-9) {
+      return { ok: false, reason: `Refund $${amt.toFixed(2)}${already} exceeds the $${ctx.policy.capUsd} cap of policy ${ctx.policy.id}.` };
     }
   }
   if (type === "cancel_order" && ctx.shipped) {

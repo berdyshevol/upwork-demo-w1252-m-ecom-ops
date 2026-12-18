@@ -2,6 +2,7 @@ import { ABSTAIN_THRESHOLD } from "./agent";
 import { assessText, MAX_CASE_CHARS, type FreeformResult } from "./freeform";
 import { ALLOWED_ACTIONS } from "./guard";
 import { POLICY_BOOK } from "./policies";
+import { clip } from "./text";
 import type { Classification } from "./types";
 
 /**
@@ -44,8 +45,8 @@ ${sanitizeCaseText(text)}
 """`;
 }
 
-function str(v: unknown, max = 400): string | undefined {
-  return typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined;
+export function str(v: unknown, max = 1200): string | undefined {
+  return typeof v === "string" && v.trim() ? clip(v, max) : undefined;
 }
 
 /** Model text -> FreeformResult, or null when the text is not a usable answer. */

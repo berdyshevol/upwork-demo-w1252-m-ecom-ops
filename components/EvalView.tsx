@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CLASS_LABEL, money } from "@/lib/agent";
 import { runEval, type EvalReport } from "@/lib/eval";
+import { LiveSpotCheck } from "./LiveSpotCheck";
 import { Card, CardHead, SampleTag, cx } from "./ui";
 
 type Mode = "agent" | "baseline";
@@ -38,8 +39,8 @@ export function EvalView() {
 
       <Card>
         <CardHead
-          title="Run the test set"
-          sub="Same agent code as the queue. The naive baseline is the same code with the abstain rules switched off, to show the test set catches what they prevent."
+          title="Run the test set: deterministic engine"
+          sub="This scores the instant rules engine, the code behind the 'Instant rules result' on each case page (no LLM involved, so it runs in the browser in milliseconds). The naive baseline is the same code with the abstain rules switched off, to show the test set catches what they prevent. The live model is spot-checked below."
           right={<SampleTag />}
         />
         <div className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -124,12 +125,15 @@ export function EvalView() {
         </Card>
       )}
 
+      <LiveSpotCheck />
+
       <Card>
         <CardHead title="Evaluation approach for the pilot" />
         <ul className="list-disc space-y-1 py-3 pl-8 pr-4 text-sm text-slate-700">
           <li>Seed the test set from 30-50 real past exceptions your team already resolved; their resolution is the label.</li>
           <li>Add edge cases on purpose: conflicting systems, missing data, API outages, injected instructions, amounts at and over each cap.</li>
           <li>Score four things separately: classification, recommend vs abstain, exact actions and amounts, and guard violations (must be 0).</li>
+          <li>Run the same labeled set through the live model on a schedule (not on every page view); the deterministic engine stays as the floor and the disagreement signal.</li>
           <li>Run the suite on every prompt, tool or policy change; a drop blocks the release. Track reviewer overrides in production as the live accuracy signal.</li>
         </ul>
       </Card>

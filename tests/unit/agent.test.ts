@@ -105,3 +105,10 @@ describe("businessDaysBetween", () => {
     expect(businessDaysBetween("2026-12-11T10:00:00Z", "2026-12-14T10:00:00Z")).toBe(1);
   });
 });
+
+describe("evidence", () => {
+  it("explains a total that includes shipping", () => {
+    const r = investigate(caseById("EX-1041")!);
+    expect(r.evidence[0].fact).toContain("Order total $84.50 (items $76.00 + shipping $8.50)");
+  });
+});
