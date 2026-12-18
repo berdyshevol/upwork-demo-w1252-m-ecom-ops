@@ -136,7 +136,7 @@ function Body({
             return (
               <li key={i} className={cx("rounded-md border px-2 py-1.5 text-xs", check.ok ? "border-slate-200" : "border-rose-200 bg-rose-50")} data-testid="live-action">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-[10px] text-slate-500">{a.type}</span>
+                  <span className="basis-full font-mono text-[10px] text-slate-500 sm:basis-auto">{a.type}</span>
                   <span className="min-w-0 flex-1">{a.label}{a.amountUsd !== undefined && !a.label.includes("$") ? ` ${money(a.amountUsd)}` : ""}</span>
                   {check.ok && (
                     <button disabled={isAdded} onClick={() => onAdd(a)} className="rounded-md border border-slate-300 px-2 py-0.5 text-[11px] font-medium hover:bg-slate-50 disabled:opacity-50">
